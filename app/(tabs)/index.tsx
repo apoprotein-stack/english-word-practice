@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -15,6 +15,7 @@ import * as Speech from "expo-speech";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { usePracticeProgress } from "@/lib/practice-progress";
 
 const lesson = {
   title: "Running late for work",
@@ -39,11 +40,19 @@ function speak(text: string) {
 
 export default function HomeScreen() {
   const colors = useColors();
+  const { streak, completedToday, todayRecord, markComplete } = usePracticeProgress();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [reason, setReason] = useState("");
   const [result, setResult] = useState("");
   const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    if (!completedToday || !todayRecord) return;
+    setSubmitted(true);
+    setReason(todayRecord.answers?.reason ?? "");
+    setResult(todayRecord.answers?.result ?? "");
+  }, [completedToday, todayRecord]);
 
   const answerScore = useMemo(() => {
     const combined = `${reason} ${result}`.toLowerCase();
@@ -82,11 +91,12 @@ export default function HomeScreen() {
     recognition.start();
   };
 
-  const submitAnswers = () => {
+  const submitAnswers = async () => {
     if (!reason.trim() && !result.trim()) {
       Alert.alert("Add your answer", "Type or record a quick answer before checking your understanding.");
       return;
     }
+    await markComplete("running-late-for-work", answerScore, { reason, result });
     setSubmitted(true);
   };
 
@@ -101,7 +111,7 @@ export default function HomeScreen() {
             </View>
             <View style={[styles.streakPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Text style={styles.fire}>✦</Text>
-              <Text style={[styles.streakText, { color: colors.foreground }]}>7 day streak</Text>
+              <Text style={[styles.streakText, { color: colors.foreground }]}>{streak} day streak</Text>
             </View>
           </View>
 
@@ -166,7 +176,7 @@ export default function HomeScreen() {
           </View>
 
           <Pressable onPress={submitAnswers} style={({ pressed }) => [styles.checkButton, { backgroundColor: colors.foreground }, pressed && styles.pressed]}>
-            <Text style={[styles.checkButtonText, { color: colors.background }]}>{submitted ? "Review complete" : "Check my answers"}</Text>
+            <Text style={[styles.checkButtonText, { color: colors.background }]}>{submitted ? "Saved for today" : "Check my answers"}</Text>
             <IconSymbol name="chevron.right" size={19} color={colors.background} />
           </Pressable>
 
