@@ -1,5 +1,6 @@
 const CACHE_NAME = "listenloop-pwa-v1";
-const PRECACHE_URLS = ["/", "/offline.html", "/manifest.json"];
+const BASE_PATH = new URL("./", self.registration.scope).pathname;
+const PRECACHE_URLS = [BASE_PATH, `${BASE_PATH}offline.html`, `${BASE_PATH}manifest.json`];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -29,7 +30,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/").then((fallback) => fallback || caches.match("/offline.html"))))
+        .catch(() => caches.match(request).then((cached) => cached || caches.match(BASE_PATH).then((fallback) => fallback || caches.match(`${BASE_PATH}offline.html`))))
     );
     return;
   }
