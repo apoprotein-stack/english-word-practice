@@ -15,15 +15,8 @@ import * as Speech from "expo-speech";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { getDailyLesson } from "@/lib/lesson-data";
 import { usePracticeProgress } from "@/lib/practice-progress";
-
-const lesson = {
-  title: "Running late for work",
-  level: "A2 · Everyday life",
-  duration: "0:42",
-  script:
-    "This morning, I planned to leave home early, but I ended up running late because I couldn’t find my keys. When I finally got out the door, traffic was heavier than usual, so I arrived at work a bit stressed but still on time.",
-};
 
 function speak(text: string) {
   if (Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -40,23 +33,26 @@ function speak(text: string) {
 
 export default function HomeScreen() {
   const colors = useColors();
+  const lesson = getDailyLesson();
+  const displayDate = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase();
   const { streak, completedToday, todayRecord, markComplete } = usePracticeProgress();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [reason, setReason] = useState("");
   const [result, setResult] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const lessonCompletedToday = completedToday && todayRecord?.lessonId === lesson.id;
 
   useEffect(() => {
-    if (!completedToday || !todayRecord) return;
+    if (!lessonCompletedToday || !todayRecord) return;
     setSubmitted(true);
     setReason(todayRecord.answers?.reason ?? "");
     setResult(todayRecord.answers?.result ?? "");
-  }, [completedToday, todayRecord]);
+  }, [lessonCompletedToday, todayRecord]);
 
   const answerScore = useMemo(() => {
     const combined = `${reason} ${result}`.toLowerCase();
-    return ["keys", "traffic", "on time", "late"].filter((word) => combined.includes(word)).length;
+    return lesson.keyPhrases.filter((phrase) => combined.includes(phrase.toLowerCase())).length;
   }, [reason, result]);
 
   const handlePlay = () => {
@@ -96,7 +92,7 @@ export default function HomeScreen() {
       Alert.alert("Add your answer", "Type or record a quick answer before checking your understanding.");
       return;
     }
-    await markComplete("running-late-for-work", answerScore, { reason, result });
+    await markComplete(lesson.id, answerScore, { reason, result });
     setSubmitted(true);
   };
 
@@ -106,7 +102,7 @@ export default function HomeScreen() {
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.topRow}>
             <View>
-              <Text style={[styles.eyebrow, { color: colors.primary }]}>FRIDAY · SEPTEMBER 25</Text>
+              <Text style={[styles.eyebrow, { color: colors.primary }]}>{displayDate}</Text>
               <Text style={[styles.greeting, { color: colors.foreground }]}>Ready to listen?</Text>
             </View>
             <View style={[styles.streakPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -117,7 +113,7 @@ export default function HomeScreen() {
 
           <View style={[styles.lessonCard, { backgroundColor: colors.primary }]}>
             <View style={styles.lessonHeader}>
-              <View style={styles.dayBadge}><Text style={styles.dayBadgeText}>DAY 07</Text></View>
+              <View style={styles.dayBadge}><Text style={styles.dayBadgeText}>DAY {String(lesson.day).padStart(2, "0")}</Text></View>
               <Text style={styles.lessonMeta}>{lesson.duration} LISTEN</Text>
             </View>
             <Text style={styles.lessonTitle}>{lesson.title}</Text>
@@ -146,7 +142,7 @@ export default function HomeScreen() {
           </View>
           <View style={[styles.questionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.questionNumber, { color: colors.primary }]}>01</Text>
-            <Text style={[styles.question, { color: colors.foreground }]}>What was the main reason he was almost late?</Text>
+            <Text style={[styles.question, { color: colors.foreground }]}>{lesson.questions[0]}</Text>
             <TextInput
               value={reason}
               onChangeText={setReason}
@@ -164,7 +160,7 @@ export default function HomeScreen() {
             </View>
 
             <Text style={[styles.questionNumber, { color: colors.primary, marginTop: 22 }]}>02</Text>
-            <Text style={[styles.question, { color: colors.foreground }]}>What was the final result?</Text>
+            <Text style={[styles.question, { color: colors.foreground }]}>{lesson.questions[1]}</Text>
             <TextInput
               value={result}
               onChangeText={setResult}
@@ -186,7 +182,7 @@ export default function HomeScreen() {
                 <IconSymbol name="checkmark.circle.fill" size={22} color={colors.success} />
                 <Text style={[styles.feedbackTitle, { color: colors.foreground }]}>Nice work — key ideas found</Text>
               </View>
-              <Text style={[styles.feedbackBody, { color: colors.foreground }]}>You picked up {answerScore} of 4 key details. The natural answer is: “He couldn’t find his keys, and traffic was heavier than usual, but he still arrived on time.”</Text>
+              <Text style={[styles.feedbackBody, { color: colors.foreground }]}>You picked up {answerScore} of {lesson.keyPhrases.length} key details. The natural answer is: “{lesson.naturalAnswer}”</Text>
               <Text style={[styles.feedbackTip, { color: colors.success }]}>Try saying it once more in your own words.</Text>
             </View>
           )}
