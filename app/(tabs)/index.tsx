@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -15,7 +16,7 @@ import * as Speech from "expo-speech";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
-import { getDailyLesson } from "@/lib/lesson-data";
+import { DIFFICULTIES, getDailyLesson, type Difficulty } from "@/lib/lesson-data";
 import { usePracticeProgress } from "@/lib/practice-progress";
 
 function speak(text: string) {
@@ -33,7 +34,9 @@ function speak(text: string) {
 
 export default function HomeScreen() {
   const colors = useColors();
-  const lesson = getDailyLesson();
+  const [difficulty, setDifficulty] = useState<Difficulty>("simple");
+  const [difficultyLoaded, setDifficultyLoaded] = useState(false);
+  const lesson = getDailyLesson(new Date(), difficulty);
   const displayDate = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase();
   const { streak, completedToday, todayRecord, markComplete } = usePracticeProgress();
   const [isPlaying, setIsPlaying] = useState(false);
@@ -44,11 +47,28 @@ export default function HomeScreen() {
   const lessonCompletedToday = completedToday && todayRecord?.lessonId === lesson.id;
 
   useEffect(() => {
-    if (!lessonCompletedToday || !todayRecord) return;
-    setSubmitted(true);
-    setReason(todayRecord.answers?.reason ?? "");
-    setResult(todayRecord.answers?.result ?? "");
-  }, [lessonCompletedToday, todayRecord]);
+    AsyncStorage.getItem("listenloop.difficulty")
+      .then((value) => {
+        if (value === "simple" || value === "medium" || value === "advanced" || value === "professional") setDifficulty(value);
+      })
+      .finally(() => setDifficultyLoaded(true));
+  }, []);
+
+  useEffect(() => {
+    if (difficultyLoaded) AsyncStorage.setItem("listenloop.difficulty", difficulty).catch(() => undefined);
+  }, [difficulty, difficultyLoaded]);
+
+  useEffect(() => {
+    if (lessonCompletedToday && todayRecord) {
+      setSubmitted(true);
+      setReason(todayRecord.answers?.reason ?? "");
+      setResult(todayRecord.answers?.result ?? "");
+    } else {
+      setSubmitted(false);
+      setReason("");
+      setResult("");
+    }
+  }, [lesson.id, lessonCompletedToday, todayRecord]);
 
   const answerScore = useMemo(() => {
     const combined = `${reason} ${result}`.toLowerCase();
@@ -111,7 +131,29 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <View style={[styles.lessonCard, { backgroundColor: colors.primary }]}>
+          <View style={styles.difficultySection}>
+            <Text style={[styles.difficultyLabel, { color: colors.muted }]}>CHOOSE YOUR LEVEL</Text>
+            <View style={styles.difficultyRow}>
+              {DIFFICULTIES.map((item) => {
+                const active = difficulty === item.value;
+                return (
+                  <Pressable
+                    key={item.value}
+                    onPress={() => setDifficulty(item.value)}
+                    style={({ pressed }) => [
+                      styles.difficultyChip,
+                      { backgroundColor: active ? colors.primary : colors.surface, borderColor: active ? colors.primary : colors.border },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={[styles.difficultyChipText, { color: active ? "#FFFFFF" : colors.foreground }]}>{item.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={[styles.lessonCard, { backgroundColor: colors.primary }]}> 
             <View style={styles.lessonHeader}>
               <View style={styles.dayBadge}><Text style={styles.dayBadgeText}>DAY {String(lesson.day).padStart(2, "0")}</Text></View>
               <Text style={styles.lessonMeta}>{lesson.duration} LISTEN</Text>
@@ -201,6 +243,11 @@ const styles = StyleSheet.create({
   streakPill: { flexDirection: "row", alignItems: "center", borderRadius: 18, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9, marginTop: 4 },
   fire: { color: "#E96845", fontSize: 17, marginRight: 5 },
   streakText: { fontSize: 12, fontWeight: "700" },
+  difficultySection: { gap: 9, marginTop: -2 },
+  difficultyLabel: { fontSize: 10, fontWeight: "900", letterSpacing: 1.2 },
+  difficultyRow: { flexDirection: "row", gap: 7 },
+  difficultyChip: { flex: 1, minHeight: 36, borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 },
+  difficultyChipText: { fontSize: 12, fontWeight: "800" },
   lessonCard: { borderRadius: 26, padding: 22, minHeight: 191, shadowColor: "#E96845", shadowOpacity: 0.2, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 4 },
   lessonHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   dayBadge: { backgroundColor: "#FFFFFF33", borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
