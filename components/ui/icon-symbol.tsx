@@ -15,15 +15,25 @@ type IconSymbolName = keyof typeof MAPPING;
  */
 const MAPPING = {
   "house.fill": "home",
-  "headphones": "headset",
-  "chart.bar.fill": "bar-chart",
-  "play.fill": "play-arrow",
-  "mic.fill": "mic",
-  "checkmark.circle.fill": "check-circle",
-  "sparkles": "auto-awesome",
   "paperplane.fill": "send",
   "chevron.left.forwardslash.chevron.right": "code",
   "chevron.right": "chevron-right",
+  "chevron.left": "chevron-left",
+  "arrow.right": "arrow-forward",
+  "arrow.clockwise": "refresh",
+  "bolt.fill": "bolt",
+  "book.fill": "menu-book",
+  "star.fill": "star",
+  star: "star-border",
+  "magnifyingglass": "search",
+  "speaker.wave.2.fill": "volume-up",
+  "checkmark.circle.fill": "check-circle",
+  "xmark.circle.fill": "cancel",
+  "mic.fill": "mic",
+  "stop.circle.fill": "stop-circle",
+  "chart.bar.fill": "bar-chart",
+  headphones: "headset",
+  calendar: "event",
 } as IconMapping;
 
 /**

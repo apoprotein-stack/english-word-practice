@@ -1,4 +1,4 @@
-name: Deploy ListenLoop PWA to GitHub Pages
+name: Deploy Wordly + ListenLoop to GitHub Pages
 
 on:
   push:
