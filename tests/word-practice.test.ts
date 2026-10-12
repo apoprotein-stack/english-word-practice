@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DAILY_GOAL, DAILY_NEW_WORDS, DAILY_REVIEW_WORDS, QUESTIONS, STAGES, getDailyWordPlan, getQuestionsForStage, scoreAnswers } from "../lib/word-practice";
+import { ADVANCED_DAILY_GOAL, ADVANCED_DAILY_NEW_WORDS, ADVANCED_DAILY_REVIEW_WORDS, AUTO_PLAY_SEQUENCE, DAILY_GOAL, DAILY_NEW_WORDS, DAILY_REVIEW_WORDS, QUESTIONS, STAGES, VOCABULARY_MILESTONE, getDailyPlanConfig, getDailyWordPlan, getQuestionsForStage, getSpeechFallbackDuration, getVocabularyProgress, scoreAnswers } from "../lib/word-practice";
 import { DEFAULT_LEARNING_RECORD, LEARNING_STORAGE_KEY, loadLearningRecord, saveLearningRecord } from "../lib/learning-storage";
 
 const storage = new Map<string, string>();
@@ -20,6 +20,29 @@ describe("Wordly learning stages", () => {
     expect(DAILY_REVIEW_WORDS).toBe(10);
   });
 
+  it("upgrades the daily plan after one hundred learned words", () => {
+    expect(getDailyPlanConfig(VOCABULARY_MILESTONE - 1)).toMatchObject({ newWords: DAILY_NEW_WORDS, reviewWords: DAILY_REVIEW_WORDS, goal: DAILY_GOAL, milestoneReached: false });
+    expect(getDailyPlanConfig(VOCABULARY_MILESTONE)).toMatchObject({ newWords: ADVANCED_DAILY_NEW_WORDS, reviewWords: ADVANCED_DAILY_REVIEW_WORDS, goal: ADVANCED_DAILY_GOAL, milestoneReached: true });
+    const plan = getDailyWordPlan("beginner", new Date(2026, 8, 29), Array.from({ length: VOCABULARY_MILESTONE }, (_, index) => `learned-${index}`));
+    expect(plan.newWords.length).toBeLessThanOrEqual(ADVANCED_DAILY_NEW_WORDS);
+    expect(plan.reviewWords.length).toBeLessThanOrEqual(ADVANCED_DAILY_REVIEW_WORDS);
+  });
+
+  it("reports learned and remaining vocabulary through the 100-word milestone", () => {
+    expect(getVocabularyProgress(20)).toEqual({ learned: 20, remaining: 80, percent: 20, milestoneReached: false });
+    expect(getVocabularyProgress(125)).toEqual({ learned: 100, remaining: 0, percent: 100, milestoneReached: true });
+  });
+
+  it("uses an automatic sequence without waiting for spoken responses", () => {
+    expect(AUTO_PLAY_SEQUENCE).toEqual(["preview", "spell", "example"]);
+    expect(AUTO_PLAY_SEQUENCE).not.toContain("speak");
+  });
+
+  it("allows Chinese translations with four or five characters to finish speaking", () => {
+    expect(getSpeechFallbackDuration("好奇的", "zh-TW", 1)).toBeGreaterThanOrEqual(1800);
+    expect(getSpeechFallbackDuration("令人屏息的", "zh-TW", 1)).toBeGreaterThan(getSpeechFallbackDuration("好奇的", "zh-TW", 1));
+  });
+
   it("defines the four requested learning stages", () => {
     expect(STAGES.map((stage) => stage.id)).toEqual(["beginner", "intermediate", "advanced", "expert"]);
     expect(STAGES.map((stage) => stage.wordCount)).toEqual([2000, 5000, 9000, 15000]);
@@ -27,8 +50,10 @@ describe("Wordly learning stages", () => {
   });
 
   it("keeps words grouped by stage", () => {
-    expect(getQuestionsForStage("beginner")).toHaveLength(2);
-    expect(getQuestionsForStage("expert")).toHaveLength(2);
+    expect(getQuestionsForStage("beginner").length).toBeGreaterThanOrEqual(10);
+    expect(getQuestionsForStage("intermediate").length).toBeGreaterThanOrEqual(10);
+    expect(getQuestionsForStage("advanced").length).toBeGreaterThanOrEqual(10);
+    expect(getQuestionsForStage("expert").length).toBeGreaterThanOrEqual(10);
     expect(QUESTIONS.every((question) => question.example && question.pronunciation)).toBe(true);
   });
 
