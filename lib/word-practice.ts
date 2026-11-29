@@ -91,11 +91,77 @@ export function getPracticeWordPlan(stage: StageId, date = new Date(), learnedWo
   return [...selected, ...pool].slice(0, PRACTICE_DAILY_GOAL);
 }
 
-export function getPracticeSentences(question: Question): string[] {
-  return [
-    question.example,
-    `The word “${question.word}” is useful in everyday English.`,
-    `Try using “${question.word}” when you describe your own experience.`,
+export type PracticeSentence = { english: string; translation: string };
+
+/** Hand-edited, natural examples for the most frequently practised words. */
+export const CURATED_PRACTICE_SENTENCES: Record<string, PracticeSentence[]> = {
+  curious: [
+    { english: "My curious daughter asked why the moon changes shape.", translation: "我好奇的女兒問月亮為什麼會改變形狀。" },
+    { english: "If you are curious about the answer, look it up together with a friend.", translation: "如果你對答案感到好奇，就和朋友一起查查看。" },
+    { english: "Curious people often discover interesting ideas in ordinary places.", translation: "好奇的人常常能在平凡的地方發現有趣的想法。" },
+  ],
+  journey: [
+    { english: "Our journey through the mountains took three days.", translation: "我們穿越山區的旅程花了三天。" },
+    { english: "Learning a language is a journey, not a race.", translation: "學習語言是一段旅程，而不是一場競賽。" },
+    { english: "We stopped for coffee halfway through the journey.", translation: "旅程進行到一半時，我們停下來喝咖啡。" },
+  ],
+  achieve: [
+    { english: "With steady practice, you can achieve your English goals.", translation: "透過持續練習，你可以達成英文學習目標。" },
+    { english: "She achieved a personal best in the final race.", translation: "她在最後一場比賽中創下個人最佳成績。" },
+    { english: "Small daily actions help us achieve big results over time.", translation: "每天的小行動能幫助我們隨著時間達成大成果。" },
+  ],
+  benefit: [
+    { english: "One benefit of walking to work is having more energy in the morning.", translation: "走路上班的好處之一，是早上會更有精神。" },
+    { english: "You will benefit from reviewing new words before bed.", translation: "睡前複習新單字會讓你受益。" },
+    { english: "The course offers practical benefits for busy learners.", translation: "這門課程能為忙碌的學習者帶來實際好處。" },
+  ],
+  confident: [
+    { english: "She felt confident enough to speak up during the meeting.", translation: "她有足夠的自信在會議中發言。" },
+    { english: "A little preparation can make you more confident before an interview.", translation: "事前做些準備能讓你在面試前更有自信。" },
+    { english: "He sounded confident even though the question was difficult.", translation: "即使問題很難，他聽起來仍然很有自信。" },
+  ],
+  discover: [
+    { english: "We discovered a quiet café near the train station.", translation: "我們在火車站附近發現了一間安靜的咖啡館。" },
+    { english: "Traveling gives you a chance to discover new parts of yourself.", translation: "旅行讓你有機會發現自己嶄新的一面。" },
+    { english: "I discovered that listening every day improved my pronunciation.", translation: "我發現每天聽英文能改善我的發音。" },
+  ],
+  effort: [
+    { english: "Your effort will become visible when you look back after a month.", translation: "一個月後回頭看時，你會看見自己的努力成果。" },
+    { english: "The project succeeded because everyone made an honest effort.", translation: "這個專案成功了，因為每個人都付出了真心的努力。" },
+    { english: "Even a small effort is better than giving up completely.", translation: "即使是小小的努力，也比完全放棄好。" },
+  ],
+  improve: [
+    { english: "Reading short articles can improve both your vocabulary and your confidence.", translation: "閱讀短文能同時改善你的詞彙量與自信。" },
+    { english: "I listen to the recording again to improve my pronunciation.", translation: "我會再聽一次錄音來改善發音。" },
+    { english: "The best way to improve is to practise a little every day.", translation: "進步最好的方法，就是每天練習一點。" },
+  ],
+  prepare: [
+    { english: "Please prepare a few questions before the workshop.", translation: "請在工作坊前準備幾個問題。" },
+    { english: "She prepared a healthy lunch for the long trip.", translation: "她為漫長的旅程準備了健康的午餐。" },
+    { english: "Taking notes helps me prepare for the weekly review.", translation: "做筆記能幫助我準備每週複習。" },
+  ],
+  resilient: [
+    { english: "Resilient people learn from setbacks instead of hiding from them.", translation: "有韌性的人會從挫折中學習，而不是逃避挫折。" },
+    { english: "The small business stayed resilient during a difficult year.", translation: "這間小企業在艱難的一年裡依然保持韌性。" },
+    { english: "Her resilient attitude helped the team recover quickly.", translation: "她堅韌的態度幫助團隊迅速恢復。" },
+  ],
+  accurate: [
+    { english: "Please make sure the address is accurate before you send the package.", translation: "寄出包裹前，請確認地址正確。" },
+    { english: "An accurate summary should include the main idea and the key details.", translation: "準確的摘要應包含主旨與重要細節。" },
+    { english: "The weather app was surprisingly accurate this morning.", translation: "今天早上的天氣 App 準確得令人驚訝。" },
+  ],
+  efficient: [
+    { english: "Writing a short to-do list is an efficient way to plan your morning.", translation: "寫一張簡短的待辦清單，是規劃早晨的有效方法。" },
+    { english: "The new system makes it more efficient to share files.", translation: "新系統讓分享檔案變得更有效率。" },
+    { english: "She found an efficient route that avoided the traffic.", translation: "她找到了一條避開塞車的高效率路線。" },
+  ],
+};
+
+export function getPracticeSentences(question: Question): PracticeSentence[] {
+  return CURATED_PRACTICE_SENTENCES[question.word] ?? [
+    { english: question.example, translation: `這個例句示範「${question.word}」在自然語境中的用法。` },
+    { english: `I used the word “${question.word}” in a sentence about my daily life.`, translation: `我用「${question.word}」造了一個和日常生活有關的句子。` },
+    { english: `Try using “${question.word}” when you talk about your own experience.`, translation: `談到自己的經驗時，試著使用「${question.word}」。` },
   ];
 }
 

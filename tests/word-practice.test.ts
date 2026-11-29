@@ -56,7 +56,9 @@ describe("Wordly learning stages", () => {
   it("provides three application sentences for sentence mode", () => {
     const question = QUESTIONS.find((item) => item.word === "curious");
     expect(question).toBeTruthy();
-    expect(question && getPracticeSentences(question)).toHaveLength(3);
+    const sentences = question && getPracticeSentences(question);
+    expect(sentences).toHaveLength(3);
+    expect(sentences?.every((sentence) => sentence.english.length > 20 && sentence.translation.length > 5)).toBe(true);
   });
 
   it("allows Chinese translations with four or five characters to finish speaking", () => {
