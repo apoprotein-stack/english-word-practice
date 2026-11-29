@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ADVANCED_DAILY_GOAL, ADVANCED_DAILY_NEW_WORDS, ADVANCED_DAILY_REVIEW_WORDS, AUTO_PLAY_SEQUENCE, DAILY_GOAL, DAILY_NEW_WORDS, DAILY_REVIEW_WORDS, QUESTIONS, STAGES, VOCABULARY_MILESTONE, getDailyPlanConfig, getDailyWordPlan, getQuestionsForStage, getSpeechFallbackDuration, getVocabularyProgress, scoreAnswers } from "../lib/word-practice";
+import { ADVANCED_DAILY_GOAL, ADVANCED_DAILY_NEW_WORDS, ADVANCED_DAILY_REVIEW_WORDS, AUTO_PLAY_SEQUENCE, CEFR_LEVELS, DAILY_GOAL, DAILY_NEW_WORDS, DAILY_REVIEW_WORDS, PRACTICE_CYCLES, PRACTICE_DAILY_GOAL, PRACTICE_MODE_DESCRIPTIONS, PRACTICE_MODE_LABELS, QUESTIONS, STAGES, VOCABULARY_MILESTONE, VOCABULARY_TOPICS, getDailyPlanConfig, getDailyWordPlan, getPracticeSentences, getPracticeWordPlan, getQuestionsForStage, getSpeechFallbackDuration, getVocabularyProgress, matchesVocabularyQuery, normalizeVocabularyQuery, scoreAnswers } from "../lib/word-practice";
+import { localDateKey } from "../lib/date-keys";
 import { DEFAULT_LEARNING_RECORD, LEARNING_STORAGE_KEY, loadLearningRecord, saveLearningRecord } from "../lib/learning-storage";
 
 const storage = new Map<string, string>();
@@ -34,8 +35,28 @@ describe("Wordly learning stages", () => {
   });
 
   it("uses an automatic sequence without waiting for spoken responses", () => {
-    expect(AUTO_PLAY_SEQUENCE).toEqual(["preview", "spell", "example"]);
+    expect(AUTO_PLAY_SEQUENCE).toEqual(["preview", "spell", "syllable", "example"]);
     expect(AUTO_PLAY_SEQUENCE).not.toContain("speak");
+  });
+
+  it("defines the three selectable practice modes and two playback cycles", () => {
+    expect(Object.keys(PRACTICE_MODE_LABELS)).toEqual(["autoWord", "autoWordSentence", "speakingTest"]);
+    expect(Object.values(PRACTICE_MODE_DESCRIPTIONS)).toHaveLength(3);
+    expect(PRACTICE_DAILY_GOAL).toBe(20);
+    expect(PRACTICE_CYCLES).toBe(2);
+  });
+
+  it("always returns a twenty-word shared practice plan", () => {
+    const plan = getPracticeWordPlan("beginner", new Date(2026, 8, 29));
+    expect(plan).toHaveLength(PRACTICE_DAILY_GOAL);
+    expect(new Set(plan.map((word) => word.word)).size).toBe(PRACTICE_DAILY_GOAL);
+    expect(plan.every((word) => word.stage === "beginner")).toBe(true);
+  });
+
+  it("provides three application sentences for sentence mode", () => {
+    const question = QUESTIONS.find((item) => item.word === "curious");
+    expect(question).toBeTruthy();
+    expect(question && getPracticeSentences(question)).toHaveLength(3);
   });
 
   it("allows Chinese translations with four or five characters to finish speaking", () => {
@@ -57,6 +78,45 @@ describe("Wordly learning stages", () => {
     expect(QUESTIONS.every((question) => question.example && question.pronunciation)).toBe(true);
   });
 
+  it("reuses stable stage indexes instead of rescanning the full bank", () => {
+    expect(getQuestionsForStage("beginner")).toBe(getQuestionsForStage("beginner"));
+    expect(getQuestionsForStage("beginner").every((question) => question.stage === "beginner")).toBe(true);
+  });
+
+  it("matches cached search text without changing search semantics", () => {
+    const query = normalizeVocabularyQuery("  RESILIENT ");
+    const resilient = QUESTIONS.find((question) => question.word === "resilient");
+    const unrelated = QUESTIONS.find((question) => question.word === "ubiquitous");
+    expect(resilient && matchesVocabularyQuery(resilient, query, true)).toBe(true);
+    expect(unrelated && matchesVocabularyQuery(unrelated, query, true)).toBe(false);
+    expect(resilient && matchesVocabularyQuery(resilient, "  RESILIENT ")).toBe(true);
+  });
+
+  it("ships the full cumulative vocabulary tiers", () => {
+    expect(QUESTIONS.length).toBeGreaterThanOrEqual(15000);
+    expect(getQuestionsForStage("beginner").length).toBeGreaterThanOrEqual(2000);
+    expect(getQuestionsForStage("intermediate").length).toBeGreaterThanOrEqual(3000);
+    expect(getQuestionsForStage("advanced").length).toBeGreaterThanOrEqual(4000);
+    expect(getQuestionsForStage("expert").length).toBeGreaterThanOrEqual(6000);
+  });
+
+  it("provides filter metadata for every vocabulary entry", () => {
+    expect(QUESTIONS.every((question) => CEFR_LEVELS.includes(question.cefr))).toBe(true);
+    expect(QUESTIONS.every((question) => VOCABULARY_TOPICS.includes(question.topic))).toBe(true);
+    expect(new Set(QUESTIONS.map((question) => question.partOfSpeech)).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(QUESTIONS.map((question) => question.topic)).size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("can supply twenty new words in the 35-word plan", () => {
+    const learnedExpertWords = getQuestionsForStage("expert").slice(0, 15).map((word) => word.word);
+    const learnedWords = [...learnedExpertWords, ...Array.from({ length: 85 }, (_, index) => `learned-${index}`)];
+    const plan = getDailyWordPlan("expert", new Date(2026, 8, 29), learnedWords);
+    expect(plan.newWords).toHaveLength(20);
+    expect(plan.reviewWords).toHaveLength(15);
+    expect(new Set(plan.newWords.map((word) => word.word)).size).toBe(20);
+    expect(new Set(plan.reviewWords.map((word) => word.word)).size).toBe(15);
+  });
+
   it("scores matching answers by position", () => {
     expect(scoreAnswers(["curious", "wrong", "ambiguous"])).toBe(1);
     expect(scoreAnswers([])).toBe(0);
@@ -74,7 +134,7 @@ describe("Wordly learning stages", () => {
   });
 
   it("persists a learning record through the storage adapter", async () => {
-    const record = { ...DEFAULT_LEARNING_RECORD, todayWords: 3, totalWords: 3, lastDate: new Date().toISOString().slice(0, 10) };
+    const record = { ...DEFAULT_LEARNING_RECORD, todayWords: 3, totalWords: 3, lastDate: localDateKey() };
     await saveLearningRecord(record);
     expect(storage.has(LEARNING_STORAGE_KEY)).toBe(true);
     await expect(loadLearningRecord()).resolves.toMatchObject({ todayWords: 3, totalWords: 3 });

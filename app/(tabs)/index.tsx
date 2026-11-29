@@ -7,9 +7,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { incrementTodayWord, loadLearningRecord } from "@/lib/learning-storage";
-import { getDailyPlanConfig, getVocabularyProgress, STAGES, VOCABULARY_MILESTONE, type StageId } from "@/lib/word-practice";
-
-type LearningMode = "auto" | "exam";
+import { getDailyPlanConfig, getVocabularyProgress, PRACTICE_MODE_DESCRIPTIONS, PRACTICE_MODE_LABELS, STAGES, VOCABULARY_MILESTONE, type PracticeMode, type StageId } from "@/lib/word-practice";
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -17,7 +15,7 @@ export default function HomeScreen() {
   const [streak, setStreak] = useState(0);
   const [learnedCount, setLearnedCount] = useState(0);
   const [selectedStage, setSelectedStage] = useState<StageId>("beginner");
-  const [selectedMode, setSelectedMode] = useState<LearningMode>("auto");
+  const [selectedMode, setSelectedMode] = useState<PracticeMode>("autoWord");
   const dailyPlan = getDailyPlanConfig(learnedCount);
   const vocabularyProgress = getVocabularyProgress(learnedCount);
   const progress = Math.min(completed / dailyPlan.goal, 1);
@@ -45,8 +43,7 @@ export default function HomeScreen() {
 
   const startSelectedStage = () => {
     tap();
-    if (selectedMode === "exam") router.push({ pathname: "/exam", params: { stage: selectedStage } } as never);
-    else router.push({ pathname: "/(tabs)/practice", params: { stage: selectedStage, mode: "auto" } } as never);
+    router.push({ pathname: "/(tabs)/practice", params: { stage: selectedStage, mode: selectedMode } } as never);
   };
 
   return (
@@ -76,16 +73,7 @@ export default function HomeScreen() {
 
         <View style={[styles.webModeBanner, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}35` }]}><View style={[styles.webModeDot, { backgroundColor: colors.primary }]} /><Text style={[styles.webModeText, { color: colors.primary }]}>Wordly 網站練習版 · 可直接用瀏覽器學習</Text></View>
 
-        <View style={[styles.modeToggle, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Pressable onPress={() => { tap(); setSelectedMode("auto"); }} style={({ pressed }) => [styles.modeToggleButton, selectedMode === "auto" && { backgroundColor: colors.primary }, pressed && styles.pressed]}>
-            <IconSymbol name="play.circle.fill" size={15} color={selectedMode === "auto" ? "#FFFFFF" : colors.muted} />
-            <Text style={[styles.modeToggleText, { color: selectedMode === "auto" ? "#FFFFFF" : colors.muted }]}>自動播放</Text>
-          </Pressable>
-          <Pressable onPress={() => { tap(); setSelectedMode("exam"); }} style={({ pressed }) => [styles.modeToggleButton, selectedMode === "exam" && { backgroundColor: colors.error }, pressed && styles.pressed]}>
-            <IconSymbol name="chart.bar.fill" size={15} color={selectedMode === "exam" ? "#FFFFFF" : colors.muted} />
-            <Text style={[styles.modeToggleText, { color: selectedMode === "exam" ? "#FFFFFF" : colors.muted }]}>考試模式 · 評估熟練度</Text>
-          </Pressable>
-        </View>
+        <View style={[styles.modeIntro, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.modeIntroTitle, { color: colors.foreground }]}>今天要怎麼練？</Text><Text style={[styles.modeIntroText, { color: colors.muted }]}>三種模式共用今日 20 字；每個播放階段固定循環 2 次。</Text></View>
 
         <View style={[styles.progressCard, { backgroundColor: colors.foreground }]}>
           <View style={styles.cardOrb} />
@@ -115,7 +103,8 @@ export default function HomeScreen() {
         </View>
 
         <View style={[styles.vocabularyProgressCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.vocabularyProgressHeader}><View><Text style={[styles.vocabularyProgressTitle, { color: colors.foreground }]}>單字學習進度</Text><Text style={[styles.vocabularyProgressHint, { color: colors.muted }]}>朝向 {VOCABULARY_MILESTONE} 字里程碑</Text></View><Text style={[styles.vocabularyProgressPercent, { color: colors.primary }]}>{vocabularyProgress.percent}%</Text></View>
+          <View style={styles.vocabularyProgressHeader}><View><Text style={[styles.vocabularyProgressTitle, { color: colors.foreground }]}>目前的單字進度</Text><Text style={[styles.vocabularyProgressHint, { color: colors.muted }]}>第一階段里程碑：{VOCABULARY_MILESTONE} 字</Text></View><Text style={[styles.vocabularyProgressPercent, { color: colors.primary }]}>{vocabularyProgress.percent}%</Text></View>
+          <View style={styles.vocabularyProgressCount}><Text style={[styles.vocabularyProgressCountValue, { color: colors.foreground }]}>{vocabularyProgress.learned}</Text><Text style={[styles.vocabularyProgressCountTotal, { color: colors.muted }]}> / {VOCABULARY_MILESTONE} 字</Text><Text style={[styles.vocabularyProgressStatus, { color: vocabularyProgress.milestoneReached ? colors.success : colors.primary }]}>{vocabularyProgress.milestoneReached ? "已完成第一階段" : `還差 ${vocabularyProgress.remaining} 字`}</Text></View>
           <View style={[styles.vocabularyTrack, { backgroundColor: colors.border }]}><View style={[styles.vocabularyTrackFill, { width: `${vocabularyProgress.percent}%`, backgroundColor: colors.primary }]} /></View>
           <View style={styles.vocabularyProgressLabels}><Text style={[styles.vocabularyProgressLearned, { color: colors.foreground }]}>已學 {vocabularyProgress.learned} 字</Text><Text style={[styles.vocabularyProgressRemaining, { color: colors.muted }]}>尚未學 {vocabularyProgress.remaining} 字</Text></View>
         </View>
@@ -136,29 +125,13 @@ export default function HomeScreen() {
             );
           })}
         </View>
-        <Pressable onPress={startSelectedStage} style={({ pressed }) => [styles.levelButton, { backgroundColor: selectedMode === "exam" ? colors.error : colors.primary }, pressed && styles.pressed]}><IconSymbol name={selectedMode === "exam" ? "chart.bar.fill" : selectedMode === "auto" ? "play.circle.fill" : "bolt.fill"} size={17} color="#FFFFFF" /><Text style={styles.primaryButtonText}>{selectedMode === "exam" ? "開始熟練度考試" : selectedMode === "auto" ? "開始自動播放" : `開始 ${STAGES.find((stage) => stage.id === selectedStage)?.name}練習`}</Text></Pressable>
+        <Pressable onPress={startSelectedStage} style={({ pressed }) => [styles.levelButton, { backgroundColor: colors.primary }, pressed && styles.pressed]}><IconSymbol name="play.circle.fill" size={17} color="#FFFFFF" /><Text style={styles.primaryButtonText}>開始{PRACTICE_MODE_LABELS[selectedMode]}</Text></Pressable>
 
         <View style={styles.sectionHeading}>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>選擇學習模式</Text>
           <Text style={[styles.sectionMeta, { color: colors.muted }]}>網站版</Text>
         </View>
-        <View style={styles.modeGrid}>
-          <Pressable onPress={() => router.push("/vocabulary")} style={({ pressed }) => [styles.modeCard, { backgroundColor: colors.surface, borderColor: colors.border }, pressed && styles.pressed]}>
-            <IconSymbol name="book.fill" size={22} color={colors.primary} />
-            <Text style={[styles.modeTitle, { color: colors.foreground }]}>單字模式</Text>
-            <Text style={[styles.modeHint, { color: colors.muted }]}>自動發音與熟悉度</Text>
-          </Pressable>
-          <Pressable onPress={() => { tap(); setSelectedMode("auto"); }} style={({ pressed }) => [styles.modeCard, { backgroundColor: selectedMode === "auto" ? `${colors.primary}18` : colors.surface, borderColor: selectedMode === "auto" ? colors.primary : colors.border }, pressed && styles.pressed]}>
-            <IconSymbol name="play.circle.fill" size={22} color={colors.primary} />
-            <Text style={[styles.modeTitle, { color: colors.foreground }]}>自動播放模式</Text>
-            <Text style={[styles.modeHint, { color: colors.muted }]}>自動朗讀，不等待回應</Text>
-          </Pressable>
-          <Pressable onPress={() => { tap(); setSelectedMode("exam"); }} style={({ pressed }) => [styles.modeCard, styles.examCard, { backgroundColor: selectedMode === "exam" ? `${colors.error}18` : colors.surface, borderColor: selectedMode === "exam" ? colors.error : `${colors.error}55` }, pressed && styles.pressed]}>
-            <IconSymbol name="chart.bar.fill" size={22} color={colors.error} />
-            <Text style={[styles.modeTitle, { color: colors.foreground }]}>考試模式</Text>
-            <Text style={[styles.modeHint, { color: colors.muted }]}>評估四項熟練度</Text>
-          </Pressable>
-        </View>
+        <View style={styles.modeGrid}>{(["autoWord", "autoWordSentence", "speakingTest"] as PracticeMode[]).map((item) => { const active = selectedMode === item; return <Pressable key={item} onPress={() => { tap(); setSelectedMode(item); }} style={({ pressed }) => [styles.modeCard, { backgroundColor: active ? `${colors.primary}18` : colors.surface, borderColor: active ? colors.primary : colors.border }, pressed && styles.pressed]}><IconSymbol name={item === "speakingTest" ? "mic.fill" : item === "autoWordSentence" ? "text.book.closed.fill" : "play.circle.fill"} size={22} color={colors.primary} /><View style={styles.modeCardCopy}><Text style={[styles.modeTitle, { color: colors.foreground }]}>{PRACTICE_MODE_LABELS[item]}</Text><Text style={[styles.modeHint, { color: colors.muted }]}>{PRACTICE_MODE_DESCRIPTIONS[item]}</Text><Text style={[styles.modeTag, { color: colors.primary }]}>每日 20 字 · 每階段 ×2</Text></View>{active && <IconSymbol name="checkmark.circle.fill" size={20} color={colors.primary} />}</Pressable>; })}</View>
 
         <View style={styles.sectionHeading}>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Word of the day</Text>
@@ -189,9 +162,9 @@ export default function HomeScreen() {
         </Pressable>
 
         <View style={styles.actionRow}>
-          <Pressable onPress={startSelectedStage} style={({ pressed }) => [styles.primaryButton, { backgroundColor: selectedMode === "exam" ? colors.error : colors.primary }, pressed && styles.pressed]}>
-            <IconSymbol name={selectedMode === "exam" ? "chart.bar.fill" : selectedMode === "auto" ? "play.circle.fill" : "bolt.fill"} size={18} color="#FFFFFF" />
-            <Text style={styles.primaryButtonText}>{selectedMode === "exam" ? "開始熟練度考試" : selectedMode === "auto" ? "開始自動播放" : "開始今日練習"}</Text>
+          <Pressable onPress={startSelectedStage} style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.primary }, pressed && styles.pressed]}>
+            <IconSymbol name="play.circle.fill" size={18} color="#FFFFFF" />
+            <Text style={styles.primaryButtonText}>開始今日練習</Text>
           </Pressable>
           <Pressable onPress={markWordLearned} style={({ pressed }) => [styles.smallButton, { backgroundColor: colors.surface, borderColor: colors.border }, pressed && styles.pressed]}>
             <IconSymbol name="checkmark.circle.fill" size={20} color={colors.success} />
@@ -246,11 +219,18 @@ const styles = StyleSheet.create({
   vocabularyProgressTitle: { fontSize: 14, fontWeight: "900" },
   vocabularyProgressHint: { fontSize: 11, marginTop: 3 },
   vocabularyProgressPercent: { fontSize: 18, fontWeight: "900" },
+  vocabularyProgressCount: { flexDirection: "row", alignItems: "baseline", marginTop: 11 },
+  vocabularyProgressCountValue: { fontSize: 30, fontWeight: "900", letterSpacing: -0.8 },
+  vocabularyProgressCountTotal: { fontSize: 13, fontWeight: "700" },
+  vocabularyProgressStatus: { marginLeft: "auto", fontSize: 11, fontWeight: "800" },
   vocabularyTrack: { height: 9, borderRadius: 5, overflow: "hidden", marginTop: 13 },
   vocabularyTrackFill: { height: "100%", borderRadius: 5 },
   vocabularyProgressLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
   vocabularyProgressLearned: { fontSize: 11, fontWeight: "800" },
   vocabularyProgressRemaining: { fontSize: 11, fontWeight: "700" },
+  modeIntro: { borderRadius: 17, borderWidth: 1, padding: 14 },
+  modeIntroTitle: { fontSize: 15, fontWeight: "900" },
+  modeIntroText: { fontSize: 12, lineHeight: 18, marginTop: 4 },
   sectionHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: -12 },
   sectionTitle: { fontSize: 18, fontWeight: "800", letterSpacing: -0.2 },
   sectionMeta: { fontSize: 13, fontWeight: "600" },
@@ -264,10 +244,12 @@ const styles = StyleSheet.create({
   stageCount: { fontSize: 10, fontWeight: "800", marginTop: 3 },
   levelButton: { minHeight: 50, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   modeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  modeCard: { width: "48.5%", minHeight: 107, borderRadius: 17, borderWidth: 1.5, padding: 12 },
+  modeCard: { width: "100%", minHeight: 82, borderRadius: 17, borderWidth: 1.5, padding: 12, flexDirection: "row", alignItems: "center", gap: 10 },
   examCard: { borderWidth: 1.2 },
-  modeTitle: { fontSize: 13, fontWeight: "900", marginTop: 10 },
+  modeCardCopy: { flex: 1 },
+  modeTitle: { fontSize: 13, fontWeight: "900" },
   modeHint: { fontSize: 10, lineHeight: 15, marginTop: 4 },
+  modeTag: { fontSize: 10, fontWeight: "900", marginTop: 4 },
   topicChip: { flexDirection: "row", alignItems: "center", gap: 7, borderWidth: 1, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 },
   topicTextActive: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
   topicText: { fontSize: 13, fontWeight: "700" },

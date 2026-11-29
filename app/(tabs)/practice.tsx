@@ -2,254 +2,59 @@ import { router, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
 import { useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { loadLearningRecord, recordLearningSession } from "@/lib/learning-storage";
 import { recordMastery } from "@/lib/mastery-storage";
-import { getDailyPlanConfig, getDailyWordPlan, getSpeechFallbackDuration, STAGES, type StageId } from "@/lib/word-practice";
+import { getPracticeSentences, getPracticeWordPlan, getSpeechFallbackDuration, PRACTICE_CYCLES, PRACTICE_MODE_DESCRIPTIONS, PRACTICE_MODE_LABELS, STAGES, type PracticeMode, type StageId } from "@/lib/word-practice";
 
-type Phase = "preview" | "spell" | "example";
-const PHASES: Phase[] = ["preview", "spell", "example"];
+const PHASES = ["word", "spelling", "meaning", "sentences"] as const;
+type Phase = typeof PHASES[number];
+const LABELS: Record<Phase, string> = { word: "發音", spelling: "拼字", meaning: "中文含意", sentences: "3句例句" };
+const normalize = (value: string) => value.toLowerCase().replace(/[^a-z\s]/g, "").trim();
 
 export default function PracticeScreen() {
   const colors = useColors();
   const params = useLocalSearchParams<{ stage?: string; mode?: string }>();
   const stageId = (typeof params.stage === "string" ? params.stage : "beginner") as StageId;
-  const autoMode = true;
+  const mode = (typeof params.mode === "string" && ["autoWord", "autoWordSentence", "speakingTest"].includes(params.mode) ? params.mode : "autoWord") as PracticeMode;
   const stage = STAGES.find((item) => item.id === stageId) ?? STAGES[0];
-  const [learnedWords, setLearnedWords] = useState<string[]>([]);
-  const dailyConfig = getDailyPlanConfig(learnedWords.length);
-  const dailyPlan = useMemo(() => getDailyWordPlan(stage.id, new Date(), learnedWords), [stage.id, learnedWords]);
-  const words = useMemo(() => [...dailyPlan.newWords, ...dailyPlan.reviewWords], [dailyPlan]);
-  const [current, setCurrent] = useState(0);
-  const [phase, setPhase] = useState<Phase>("preview");
-  const question = words[current];
-  const finished = !question;
-  const phaseIndex = PHASES.indexOf(phase);
-  const isReviewWord = current >= dailyPlan.newWords.length;
-
-
-  useEffect(() => {
-    loadLearningRecord().then((record) => setLearnedWords(record.learnedWords));
-  }, []);
-
-  const tap = (style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Light) => {
-    if (Platform.OS !== "web") Haptics.impactAsync(style);
-  };
-
-  const advanceToNextWord = async () => {
-    if (!question) return;
-    await recordMastery(question.word, "context", true);
-    if (current === words.length - 1) void recordLearningSession(stage.name, words.length, undefined, words.map((item) => item.word));
-    setCurrent((value) => value + 1);
-    setPhase("preview");
-  };
-
-  useEffect(() => {
-    if (!question) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    Speech.stop();
-
-    const speakWithFallback = (text: string, options: Speech.SpeechOptions, onDone: () => void) => {
-      let completed = false;
-      const finish = () => {
-        if (completed || cancelled) return;
-        completed = true;
-        if (timer) clearTimeout(timer);
-        onDone();
-      };
-      Speech.speak(text, { ...options, onDone: finish, onError: finish });
-      if (autoMode) {
-        const estimatedMs = getSpeechFallbackDuration(text, options.language, options.rate);
-        timer = setTimeout(finish, estimatedMs);
-      }
-    };
-
-    const speakSpellingWithFallback = (word: string, rate: number, onDone: () => void) => {
-      const letters = Array.from(word);
-      let index = 0;
-
-      const playNextLetter = () => {
-        if (cancelled) return;
-        if (index >= letters.length) {
-          // Give the final utterance a short quiet gap before saying the whole word.
-          timer = setTimeout(onDone, 180);
-          return;
-        }
-
-        const letter = letters[index++];
-        let completed = false;
-        const finishLetter = () => {
-          if (completed || cancelled) return;
-          completed = true;
-          if (timer) clearTimeout(timer);
-          Speech.stop();
-          // A brief gap prevents browser speechSynthesis from merging or dropping
-          // the final letters when individual utterances are queued too quickly.
-          timer = setTimeout(playNextLetter, 120);
-        };
-
-        Speech.speak(letter, {
-          language: "en-US",
-          rate,
-          volume: 1,
-          onDone: finishLetter,
-          onError: finishLetter,
-        });
-        // Keep progressing even when a browser does not emit onDone/onError.
-        timer = setTimeout(finishLetter, Math.max(1400, Math.round(1900 / rate)));
-      };
-
-      playNextLetter();
-    };
-
-    if (phase === "preview") {
-      // 自動播放模式會依序朗讀英文、中文，再進入拼讀，不等待使用者回應。
-      speakWithFallback(question.word, {
-        language: "en-US",
-        rate: 0.98,
-        volume: 1,
-      }, () => {
-          if (cancelled) return;
-          speakWithFallback(question.translation, { language: "zh-TW", rate: 1, volume: 1 }, () => { if (!cancelled) setPhase("spell"); });
-      });
-    } else if (phase === "spell") {
-      // 自動逐字母拼讀，完成後再播放完整單字；自動播放模式直接進入例句。
-      speakSpellingWithFallback(question.word, autoMode ? 0.98 : 0.88, () => {
-          if (cancelled) return;
-          speakWithFallback(question.word, {
-            language: "en-US",
-            rate: 0.98,
-            volume: 1,
-          }, () => {
-              if (!cancelled) setPhase("example");
-          });
-      });
-    } else if (phase === "example") {
-      speakWithFallback(question.example, {
-        language: "en-US",
-        rate: 0.9,
-        volume: 1,
-      }, () => {
-          if (cancelled) return;
-          timer = setTimeout(() => { void advanceToNextWord(); }, 850);
-      });
-    }
-
-    return () => {
-      cancelled = true;
-      Speech.stop();
-      if (timer) clearTimeout(timer);
-    };
-  }, [current, phase, autoMode]);
-
+  const [learned, setLearned] = useState<string[]>([]);
+  const words = useMemo(() => getPracticeWordPlan(stage.id, new Date(), learned), [stage.id, learned]);
+  const [current, setCurrent] = useState(0); const [phase, setPhase] = useState<Phase>("word"); const [cycle, setCycle] = useState(0); const [sentenceIndex, setSentenceIndex] = useState(0);
+  const [awaiting, setAwaiting] = useState(false); const [listening, setListening] = useState(false); const [answer, setAnswer] = useState(""); const [confirmed, setConfirmed] = useState<boolean | null>(null); const [manual, setManual] = useState("");
+  const question = words[current]; const finished = !question; const sentences = useMemo(() => question ? getPracticeSentences(question) : [], [question]);
+  const activePhases = mode === "autoWord" ? PHASES.slice(0, 3) : PHASES; const phaseIndex = activePhases.indexOf(phase);
+  useEffect(() => { loadLearningRecord().then((record) => setLearned(record.learnedWords)); }, []);
   useEffect(() => () => { Speech.stop(); }, []);
+  const tap = () => { if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); };
+  const advance = async () => { if (!question) return; await recordMastery(question.word, mode === "speakingTest" ? "listening" : "context", true); if (current === words.length - 1) await recordLearningSession(`${PRACTICE_MODE_LABELS[mode]} · ${stage.name}`, words.length, undefined, words.map((item) => item.word)); setCurrent((v) => v + 1); setPhase("word"); setCycle(0); setSentenceIndex(0); setAwaiting(false); setConfirmed(null); setAnswer(""); setManual(""); };
 
-  if (finished) {
-    return (
-      <ScreenContainer className="px-5" containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}>
-        <View style={styles.finished}>
-          <View style={[styles.finishIcon, { backgroundColor: `${colors.success}20` }]}><IconSymbol name="checkmark.circle.fill" size={46} color={colors.success} /></View>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>LEVEL COMPLETE</Text>
-          <Text style={[styles.finishTitle, { color: colors.foreground }]}>{stage.name}學習完成</Text>
-          <Text style={[styles.finishBody, { color: colors.muted }]}>你已完成自動導讀、拼讀與例句三個步驟。</Text>
-          <View style={[styles.summary, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.summaryNumber, { color: colors.foreground }]}>{words.length}</Text>
-            <Text style={[styles.summaryLabel, { color: colors.muted }]}>{stage.english} · 目標常用字 {stage.wordCount.toLocaleString()}</Text>
-          </View>
-          <Pressable onPress={() => { tap(); setCurrent(0); setPhase("preview"); }} style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.primary }, pressed && styles.pressed]}><IconSymbol name="arrow.clockwise" size={18} color="#FFFFFF" /><Text style={styles.primaryButtonText}>再練習一次</Text></Pressable>
-          <Pressable onPress={() => router.replace("/")} style={({ pressed }) => [styles.secondaryButton, { borderColor: colors.border }, pressed && styles.pressed]}><Text style={[styles.secondaryButtonText, { color: colors.foreground }]}>回到今日首頁</Text></Pressable>
-        </View>
-      </ScreenContainer>
-    );
-  }
+  useEffect(() => {
+    if (!question || awaiting || confirmed !== null) return;
+    let cancelled = false; let timer: ReturnType<typeof setTimeout> | undefined; Speech.stop();
+    const speak = (text: string, language: string, rate: number, done: () => void) => { let complete = false; const finish = () => { if (complete || cancelled) return; complete = true; if (timer) clearTimeout(timer); done(); }; Speech.speak(text, { language, rate, volume: 1, onDone: finish, onError: finish }); timer = setTimeout(finish, getSpeechFallbackDuration(text, language, rate) + 300); };
+    const finishRound = () => { if (cycle + 1 < PRACTICE_CYCLES) { setCycle((v) => v + 1); return; } if (phase === "sentences" && sentenceIndex + 1 < sentences.length) { setSentenceIndex((v) => v + 1); setCycle(0); return; } const next = activePhases.indexOf(phase) + 1; if (next < activePhases.length) { setPhase(activePhases[next]); setCycle(0); setSentenceIndex(0); } else if (mode === "speakingTest") setAwaiting(true); else timer = setTimeout(() => void advance(), 550); };
+    if (phase === "word") speak(question.word, "en-US", 0.9, finishRound); else if (phase === "spelling") speak(question.word.split("").join(" · "), "en-US", 0.8, finishRound); else if (phase === "meaning") speak(question.translation, "zh-TW", 0.95, finishRound); else speak(sentences[sentenceIndex] ?? question.example, "en-US", 0.86, finishRound);
+    return () => { cancelled = true; Speech.stop(); if (timer) clearTimeout(timer); };
+  }, [question, phase, cycle, sentenceIndex, awaiting, confirmed, mode, activePhases, sentences]);
 
-  const phaseTitle = phase === "preview" ? "自動導讀" : phase === "spell" ? "自動拼讀" : "自動例句";
-  const buttonLabel = "自動播放中 · 進行中";
+  const startRecognition = () => {
+    if (Platform.OS !== "web") return;
+    type Recognition = { lang: string; interimResults: boolean; maxAlternatives: number; start: () => void; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null };
+    const Recognition = (globalThis as typeof globalThis & { SpeechRecognition?: new () => Recognition }).SpeechRecognition;
+    if (!Recognition) return;
+    const recognition = new Recognition(); recognition.lang = "en-US"; recognition.interimResults = false; recognition.maxAlternatives = 1; setListening(true); recognition.onresult = (event) => { setAnswer(event.results[0][0].transcript); setListening(false); }; recognition.onend = () => setListening(false); recognition.onerror = () => setListening(false); recognition.start();
+  };
+  const spoken = answer || manual; const correct = normalize(spoken) === normalize(question?.word ?? "");
+  const confirm = async (value: boolean) => { if (!question || !spoken) return; setConfirmed(value); await recordMastery(question.word, "listening", value); };
 
-  return (
-    <ScreenContainer className="px-5" containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}>
-      <View style={styles.screen}>
-        <View style={styles.header}>
-          <Pressable accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={12} style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}><IconSymbol name="chevron.left" size={24} color={colors.foreground} /></Pressable>
-          <View style={styles.headerCenter}><Text style={[styles.headerEyebrow, { color: stage.color }]}>{stage.name} · {stage.english.toUpperCase()}</Text><Text style={[styles.headerCount, { color: colors.foreground }]}>{current + 1} <Text style={{ color: colors.muted }}>/ {words.length}</Text></Text></View>
-          <View style={styles.headerSpacer} />
-        </View>
-        <View style={[styles.progressTrack, { backgroundColor: colors.border }]}><View style={[styles.progressTrackFill, { backgroundColor: stage.color, width: `${((current + phaseIndex / PHASES.length) / words.length) * 100}%` }]} /></View>
-        <View style={styles.phaseRow}>{PHASES.map((item, index) => <View key={item} style={styles.phaseItem}><View style={[styles.phaseDot, { backgroundColor: index <= phaseIndex ? stage.color : colors.border }]} /><Text style={[styles.phaseText, { color: index === phaseIndex ? colors.foreground : colors.muted }]}>{index + 1}. {item === "preview" ? "導讀" : item === "spell" ? "拼讀" : "例句"}</Text></View>)}</View>
-        {autoMode && <View style={[styles.autoBadge, { backgroundColor: `${colors.primary}18`, borderColor: `${colors.primary}45` }]}><IconSymbol name="play.circle.fill" size={15} color={colors.primary} /><Text style={[styles.autoBadgeText, { color: colors.primary }]}>自動播放中 · 不等待回應</Text></View>}
+  if (finished) return <ScreenContainer className="px-5" containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}><View style={styles.finished}><View style={[styles.finishIcon, { backgroundColor: `${colors.success}20` }]}><IconSymbol name="checkmark.circle.fill" size={46} color={colors.success} /></View><Text style={[styles.eyebrow, { color: colors.primary }]}>DAILY PRACTICE COMPLETE</Text><Text style={[styles.finishTitle, { color: colors.foreground }]}>{PRACTICE_MODE_LABELS[mode]}完成</Text><Text style={[styles.finishBody, { color: colors.muted }]}>今天的 {words.length} 個單字已完成，每階段播放 {PRACTICE_CYCLES} 次。</Text><Pressable onPress={() => { tap(); setCurrent(0); setPhase("word"); setCycle(0); setAwaiting(false); setConfirmed(null); }} style={({ pressed }) => [styles.primary, { backgroundColor: colors.primary }, pressed && styles.pressed]}><Text style={styles.white}>再練習一次</Text></Pressable><Pressable onPress={() => router.replace("/")} style={({ pressed }) => [styles.secondary, { borderColor: colors.border }, pressed && styles.pressed]}><Text style={[styles.secondaryText, { color: colors.foreground }]}>回到首頁</Text></Pressable></View></ScreenContainer>;
 
-        <View style={styles.learningArea}>
-          <Text style={[styles.phaseEyebrow, { color: colors.muted }]}>{isReviewWord ? `複習單字 ${current - dailyPlan.newWords.length + 1}/${dailyConfig.reviewWords}` : `新單字 ${current + 1}/${dailyConfig.newWords}`} · {phaseTitle.toUpperCase()}</Text>
-          <View style={[styles.wordCard, { backgroundColor: "#203247", borderColor: stage.color }]}>
-            <View style={styles.cardOrb} />
-            <Text style={styles.word}>{question.word}</Text>
-            <Text style={styles.pronunciation}>{question.pronunciation}</Text>
-            <Text style={styles.cardTranslation}>中文對照：{question.translation}</Text>
-            <Text style={styles.partOfSpeech}>{question.partOfSpeech.toUpperCase()} · LONGMAN DICTIONARY 參照</Text>
-          </View>
-
-          {phase === "preview" && <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.definition, { color: colors.foreground }]}>{question.definition}</Text><Text style={[styles.translation, { color: colors.muted }]}>{question.translation}</Text><Text style={[styles.source, { color: colors.primary }]}>詞義參照：Longman Dictionary of Contemporary English</Text></View>}
-          {phase === "spell" && <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.spellLabel, { color: colors.muted }]}>自動拼讀示範</Text><Text style={[styles.spelling, { color: colors.foreground }]}>{question.word.split("").join(" · ")}</Text><Text style={[styles.spellHint, { color: colors.muted }]}>請聽逐字母拼讀，接著會再播放一次完整單字。</Text></View>}
-          {phase === "example" && <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.exampleLabel, { color: colors.primary }]}>IN CONTEXT</Text><Text style={[styles.example, { color: colors.foreground }]}>{question.example}</Text><Text style={[styles.translation, { color: colors.muted }]}>把這個單字放進真實語境裡記住它。</Text></View>}
-        </View>
-
-        <Pressable disabled style={({ pressed }) => [styles.nextButton, { backgroundColor: stage.color, opacity: 0.55 }, pressed && styles.pressed]}><Text style={styles.nextButtonText}>{buttonLabel}</Text><IconSymbol name="play.circle.fill" size={18} color="#FFFFFF" /></Pressable>
-      </View>
-    </ScreenContainer>
-  );
+  return <ScreenContainer className="px-5" containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}><View style={styles.screen}><View style={styles.header}><Pressable onPress={() => router.back()} style={({ pressed }) => [styles.icon, pressed && styles.pressed]}><IconSymbol name="chevron.left" size={24} color={colors.foreground} /></Pressable><View style={styles.center}><Text style={[styles.eyebrow, { color: stage.color }]}>{PRACTICE_MODE_LABELS[mode]}</Text><Text style={[styles.count, { color: colors.foreground }]}>{current + 1} <Text style={{ color: colors.muted }}>/ {words.length}</Text></Text></View><View style={styles.icon} /></View><View style={[styles.progress, { backgroundColor: colors.border }]}><View style={[styles.progressFill, { backgroundColor: stage.color, width: `${((current + Math.max(phaseIndex, 0) / activePhases.length) / words.length) * 100}%` }]} /></View><View style={styles.phaseRow}>{activePhases.map((item, index) => <View key={item} style={styles.phase}><View style={[styles.dot, { backgroundColor: index <= phaseIndex ? stage.color : colors.border }]} /><Text style={[styles.phaseText, { color: index === phaseIndex ? colors.foreground : colors.muted }]}>{LABELS[item]}</Text></View>)}</View><View style={[styles.note, { backgroundColor: `${colors.primary}18`, borderColor: `${colors.primary}45` }]}><Text style={[styles.noteText, { color: colors.primary }]}>{PRACTICE_MODE_DESCRIPTIONS[mode]} · 第 {Math.min(cycle + 1, 2)}/2 次</Text></View><View style={styles.area}><Text style={[styles.kicker, { color: colors.muted }]}>{awaiting ? "請說出這個單字" : `${LABELS[phase]} · 自動播放中`}</Text><View style={[styles.wordCard, { borderColor: stage.color }]}><Text style={styles.word}>{question.word}</Text><Text style={styles.pronunciation}>{question.pronunciation}</Text><Text style={styles.translation}>中文對照：{question.translation}</Text></View>{phase === "word" && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.definition, { color: colors.foreground }]}>{question.definition}</Text></View>}{phase === "spelling" && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.label, { color: colors.muted }]}>自動拼字</Text><Text style={[styles.spelling, { color: colors.foreground }]}>{question.word.split("").join(" · ")}</Text></View>}{phase === "meaning" && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.definition, { color: colors.foreground }]}>{question.translation}</Text></View>}{phase === "sentences" && !awaiting && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.label, { color: colors.primary }]}>例句 {sentenceIndex + 1}/3</Text><Text style={[styles.example, { color: colors.foreground }]}>{sentences[sentenceIndex]}</Text></View>}{awaiting && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, gap: 10 }]}><Text style={[styles.hint, { color: colors.muted }]}>請說出上方英文單字，再確認辨識結果</Text><Pressable onPress={startRecognition} style={({ pressed }) => [styles.primary, { backgroundColor: listening ? colors.error : colors.primary }, pressed && styles.pressed]}><IconSymbol name="mic.fill" size={20} color="#FFFFFF" /><Text style={styles.white}>{listening ? "聆聽中…" : "開始口說"}</Text></Pressable><TextInput value={manual} onChangeText={setManual} placeholder="不支援語音辨識時，可輸入答案" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, borderColor: colors.border }]} autoCapitalize="none" />{spoken ? <Text style={[styles.hint, { color: correct ? colors.success : colors.error }]}>辨識結果：{spoken}</Text> : null}</View>}</View>{awaiting ? <View style={styles.row}><Pressable disabled={!spoken} onPress={() => void confirm(true)} style={({ pressed }) => [styles.confirm, { backgroundColor: spoken ? colors.success : colors.border }, pressed && styles.pressed]}><Text style={styles.white}>正確</Text></Pressable><Pressable disabled={!spoken} onPress={() => void confirm(false)} style={({ pressed }) => [styles.confirm, { backgroundColor: spoken ? colors.error : colors.border }, pressed && styles.pressed]}><Text style={styles.white}>需再練習</Text></Pressable></View> : confirmed !== null ? <Pressable onPress={() => void advance()} style={({ pressed }) => [styles.primary, { backgroundColor: colors.primary }, pressed && styles.pressed]}><Text style={styles.white}>確認並進入下一個單字</Text><IconSymbol name="arrow.right" size={18} color="#FFFFFF" /></Pressable> : <View style={[styles.auto, { backgroundColor: stage.color }]}><Text style={styles.white}>自動播放中 · 不需手動操作</Text></View>}</View></ScreenContainer>;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, paddingTop: 14, paddingBottom: 16 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  backButton: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  headerCenter: { alignItems: "center" },
-  headerEyebrow: { fontSize: 10, letterSpacing: 1.2, fontWeight: "900" },
-  headerCount: { fontSize: 16, fontWeight: "800", marginTop: 2 },
-  headerSpacer: { width: 42 },
-  progressTrack: { height: 6, borderRadius: 3, marginTop: 14, overflow: "hidden" },
-  progressTrackFill: { height: "100%", borderRadius: 3 },
-  phaseRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 },
-  phaseItem: { alignItems: "center", gap: 5 },
-  phaseDot: { width: 8, height: 8, borderRadius: 4 },
-  phaseText: { fontSize: 10, fontWeight: "700" },
-  autoBadge: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 14, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6, marginTop: 10 },
-  autoBadgeText: { fontSize: 11, fontWeight: "900" },
-  learningArea: { flex: 1, justifyContent: "center", gap: 14 },
-  phaseEyebrow: { fontSize: 11, fontWeight: "900", letterSpacing: 1.3 },
-  wordCard: { minHeight: 162, borderRadius: 24, borderWidth: 2, padding: 23, justifyContent: "center", overflow: "hidden" },
-  cardOrb: { position: "absolute", width: 170, height: 170, borderRadius: 85, right: -50, top: -70, backgroundColor: "#6E9ABF22" },
-  word: { color: "#FFFFFF", fontSize: 39, lineHeight: 46, fontWeight: "900", letterSpacing: -1.1 },
-  pronunciation: { color: "#D9E7F2", fontSize: 15, marginTop: 4 },
-  cardTranslation: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", marginTop: 8 },
-  partOfSpeech: { color: "#BBD0DF", fontSize: 9, letterSpacing: 1, fontWeight: "800", marginTop: 17 },
-  infoCard: { borderRadius: 18, borderWidth: 1, padding: 18 },
-  definition: { fontSize: 17, fontWeight: "800", lineHeight: 24 },
-  translation: { fontSize: 13, marginTop: 7, lineHeight: 19 },
-  source: { fontSize: 10, fontWeight: "800", marginTop: 15 },
-  spellLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 1 },
-  spelling: { fontSize: 25, fontWeight: "900", letterSpacing: 1.2, marginTop: 12 },
-  spellHint: { fontSize: 12, marginTop: 10 },
-  exampleLabel: { fontSize: 10, fontWeight: "900", letterSpacing: 1.3 },
-  example: { fontSize: 20, lineHeight: 29, fontWeight: "800", marginTop: 10 },
-  nextButton: { minHeight: 54, borderRadius: 17, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
-  nextButtonText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
-  finished: { flex: 1, alignItems: "center", justifyContent: "center", paddingBottom: 20 },
-  finishIcon: { width: 90, height: 90, borderRadius: 45, alignItems: "center", justifyContent: "center", marginBottom: 22 },
-  eyebrow: { fontSize: 11, letterSpacing: 1.5, fontWeight: "900" },
-  finishTitle: { fontSize: 31, fontWeight: "900", letterSpacing: -0.8, marginTop: 8 },
-  finishBody: { fontSize: 14, lineHeight: 21, textAlign: "center", maxWidth: 290, marginTop: 10 },
-  summary: { width: "100%", borderRadius: 20, borderWidth: 1, alignItems: "center", padding: 18, marginTop: 26, marginBottom: 16 },
-  summaryNumber: { fontSize: 38, fontWeight: "900" },
-  summaryLabel: { fontSize: 12, fontWeight: "600", marginTop: 1 },
-  primaryButton: { width: "100%", minHeight: 54, borderRadius: 17, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  primaryButtonText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
-  secondaryButton: { width: "100%", minHeight: 48, borderRadius: 16, borderWidth: 1, alignItems: "center", justifyContent: "center", marginTop: 9 },
-  secondaryButtonText: { fontSize: 14, fontWeight: "700" },
-  pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
+const styles = StyleSheet.create({ screen: { flex: 1, paddingTop: 14, paddingBottom: 16 }, header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, icon: { width: 42, height: 42, alignItems: "center", justifyContent: "center" }, center: { alignItems: "center" }, eyebrow: { fontSize: 10, fontWeight: "900", letterSpacing: 1.1 }, count: { fontSize: 16, fontWeight: "800", marginTop: 2 }, progress: { height: 6, borderRadius: 3, overflow: "hidden", marginTop: 14 }, progressFill: { height: "100%" }, phaseRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 }, phase: { alignItems: "center", gap: 5 }, dot: { width: 8, height: 8, borderRadius: 4 }, phaseText: { fontSize: 10, fontWeight: "700" }, note: { alignSelf: "center", borderRadius: 14, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6, marginTop: 10 }, noteText: { fontSize: 11, fontWeight: "900" }, area: { flex: 1, justifyContent: "center", gap: 14 }, kicker: { fontSize: 11, fontWeight: "900", letterSpacing: 1.2 }, wordCard: { minHeight: 160, borderRadius: 24, borderWidth: 2, padding: 23, justifyContent: "center", backgroundColor: "#203247" }, word: { color: "#FFFFFF", fontSize: 39, lineHeight: 46, fontWeight: "900" }, pronunciation: { color: "#D9E7F2", fontSize: 15, marginTop: 4 }, translation: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", marginTop: 10 }, card: { borderRadius: 18, borderWidth: 1, padding: 18 }, definition: { fontSize: 18, lineHeight: 25, fontWeight: "800" }, label: { fontSize: 11, fontWeight: "900", letterSpacing: 1 }, spelling: { fontSize: 26, fontWeight: "900", marginTop: 10 }, example: { fontSize: 19, lineHeight: 28, fontWeight: "800", marginTop: 9 }, hint: { fontSize: 13, lineHeight: 19 }, input: { minHeight: 48, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, fontSize: 15 }, primary: { minHeight: 54, borderRadius: 17, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }, auto: { minHeight: 54, borderRadius: 17, alignItems: "center", justifyContent: "center" }, white: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" }, row: { flexDirection: "row", gap: 10 }, confirm: { flex: 1, minHeight: 54, borderRadius: 17, alignItems: "center", justifyContent: "center" }, finished: { flex: 1, alignItems: "center", justifyContent: "center" }, finishIcon: { width: 90, height: 90, borderRadius: 45, alignItems: "center", justifyContent: "center", marginBottom: 22 }, finishTitle: { fontSize: 29, fontWeight: "900", marginTop: 8, textAlign: "center" }, finishBody: { fontSize: 14, lineHeight: 21, textAlign: "center", maxWidth: 300, marginTop: 10 }, secondary: { width: "100%", minHeight: 48, borderRadius: 16, borderWidth: 1, alignItems: "center", justifyContent: "center", marginTop: 9 }, secondaryText: { fontSize: 14, fontWeight: "700" }, pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
 });

@@ -1,4 +1,28 @@
+import { localDayNumber } from "./date-keys";
+import { GENERATED_VOCABULARY } from "./vocabulary-bank.generated";
+
 export type StageId = "beginner" | "intermediate" | "advanced" | "expert";
+export type PracticeMode = "autoWord" | "autoWordSentence" | "speakingTest";
+export const PRACTICE_DAILY_GOAL = 20;
+export const PRACTICE_CYCLES = 2;
+export const PRACTICE_MODE_LABELS: Record<PracticeMode, string> = {
+  autoWord: "自動單字模式",
+  autoWordSentence: "自動單字＋造句模式",
+  speakingTest: "口語測試模式",
+};
+export const PRACTICE_MODE_DESCRIPTIONS: Record<PracticeMode, string> = {
+  autoWord: "發音 → 拼字 → 中文含意，自動完成不等待回應",
+  autoWordSentence: "單字流程後，再播放 3 句實際應用例句",
+  speakingTest: "先聽 3 個階段，再回答並確認是否正確",
+};
+export type CEFRLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+export type VocabularyTopic = "everyday" | "academic" | "travel" | "work" | "education" | "technology" | "health" | "nature" | "society";
+export const CEFR_LEVELS: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1", "C2"];
+export const VOCABULARY_TOPICS: VocabularyTopic[] = ["everyday", "academic", "travel", "work", "education", "technology", "health", "nature", "society"];
+export const VOCABULARY_TOPIC_LABELS: Record<VocabularyTopic, string> = {
+  everyday: "日常生活", academic: "學術閱讀", travel: "旅行交通", work: "職場商務", education: "學校教育",
+  technology: "科技數位", health: "健康生活", nature: "自然環境", society: "社會公共",
+};
 export const DAILY_NEW_WORDS = 10;
 export const DAILY_REVIEW_WORDS = 10;
 export const DAILY_GOAL = DAILY_NEW_WORDS + DAILY_REVIEW_WORDS;
@@ -7,7 +31,7 @@ export const ADVANCED_DAILY_REVIEW_WORDS = 15;
 export const ADVANCED_DAILY_GOAL = ADVANCED_DAILY_NEW_WORDS + ADVANCED_DAILY_REVIEW_WORDS;
 export const VOCABULARY_MILESTONE = 100;
 export const MAX_DAILY_GOAL = ADVANCED_DAILY_GOAL;
-export const AUTO_PLAY_SEQUENCE = ["preview", "spell", "example"] as const;
+export const AUTO_PLAY_SEQUENCE = ["preview", "spell", "syllable", "example"] as const;
 
 export type VocabularyProgress = { learned: number; remaining: number; percent: number; milestoneReached: boolean };
 
@@ -54,9 +78,28 @@ export type Question = {
   translation: string;
   example: string;
   stage: StageId;
+  cefr: CEFRLevel;
+  topic: VocabularyTopic;
 };
 
-export const QUESTIONS: Question[] = [
+export function getPracticeWordPlan(stage: StageId, date = new Date(), learnedWords: string[] = []): Question[] {
+  const daily = getDailyWordPlan(stage, date, learnedWords);
+  const selected = [...daily.newWords.slice(0, 10), ...daily.reviewWords.slice(0, 10)];
+  if (selected.length >= PRACTICE_DAILY_GOAL) return selected.slice(0, PRACTICE_DAILY_GOAL);
+  const used = new Set(selected.map((item) => item.word));
+  const pool = getQuestionsForStage(stage).filter((item) => !used.has(item.word));
+  return [...selected, ...pool].slice(0, PRACTICE_DAILY_GOAL);
+}
+
+export function getPracticeSentences(question: Question): string[] {
+  return [
+    question.example,
+    `The word “${question.word}” is useful in everyday English.`,
+    `Try using “${question.word}” when you describe your own experience.`,
+  ];
+}
+
+const CURATED_QUESTIONS: Array<Omit<Question, "cefr" | "topic">> = [
   { word: "curious", pronunciation: "/ˈkjʊəriəs/", partOfSpeech: "adjective", definition: "wanting to know or learn something", translation: "好奇的", example: "Curious learners ask better questions.", stage: "beginner" },
   { word: "journey", pronunciation: "/ˈdʒɜːni/", partOfSpeech: "noun", definition: "an act of travelling from one place to another", translation: "旅程；旅途", example: "Learning English is a rewarding journey.", stage: "beginner" },
   { word: "achieve", pronunciation: "/əˈtʃiːv/", partOfSpeech: "verb", definition: "to succeed in doing or getting something", translation: "達成；實現", example: "She worked hard to achieve her goal.", stage: "beginner" },
@@ -102,16 +145,59 @@ export const QUESTIONS: Question[] = [
   { word: "ubiquitous", pronunciation: "/juːˈbɪkwɪtəs/", partOfSpeech: "adjective", definition: "present or found everywhere", translation: "無所不在的", example: "Digital devices are ubiquitous in modern life.", stage: "expert" },
 ];
 
+
+const CEFR_BY_STAGE: Record<StageId, CEFRLevel> = { beginner: "A1", intermediate: "B1", advanced: "B2", expert: "C1" };
+const CURATED_NORMALIZED: Question[] = CURATED_QUESTIONS.map((question) => ({
+  ...question,
+  cefr: CEFR_BY_STAGE[question.stage],
+  topic: "everyday",
+}));
+
+const CURATED_WORDS = new Set(CURATED_NORMALIZED.map((question) => question.word));
+
+/**
+ * The curated lessons provide polished examples for the first release words;
+ * generated entries expand the offline bank to the requested 15,000-word tiers.
+ */
+export const QUESTIONS: Question[] = [
+  ...CURATED_NORMALIZED,
+  ...GENERATED_VOCABULARY.filter((question) => !CURATED_WORDS.has(question.word)),
+];
+
+const QUESTIONS_BY_STAGE: Record<StageId, Question[]> = {
+  beginner: [],
+  intermediate: [],
+  advanced: [],
+  expert: [],
+};
+const QUESTION_SEARCH_TEXT = new Map<string, string>();
+
+for (const question of QUESTIONS) {
+  QUESTIONS_BY_STAGE[question.stage].push(question);
+  QUESTION_SEARCH_TEXT.set(
+    question.word,
+    `${question.word} ${question.definition} ${question.translation} ${question.example}`.toLowerCase(),
+  );
+}
+
 export function getQuestionsForStage(stage: StageId): Question[] {
-  return QUESTIONS.filter((question) => question.stage === stage);
+  return QUESTIONS_BY_STAGE[stage];
+}
+
+export function normalizeVocabularyQuery(query: string): string {
+  return query.trim().toLowerCase();
+}
+
+export function matchesVocabularyQuery(question: Question, query: string, alreadyNormalized = false): boolean {
+  const normalized = alreadyNormalized ? query : normalizeVocabularyQuery(query);
+  return !normalized || QUESTION_SEARCH_TEXT.get(question.word)?.includes(normalized) === true;
 }
 
 export function getDailyWordPlan(stage: StageId, date = new Date(), learnedWords: string[] = []): { newWords: Question[]; reviewWords: Question[] } {
   const pool = getQuestionsForStage(stage);
   if (pool.length === 0) return { newWords: [], reviewWords: [] };
   const config = getDailyPlanConfig(learnedWords.length);
-  const dateSeed = Number(`${date.getFullYear()}${date.getMonth() + 1}${date.getDate()}`);
-  const offset = dateSeed % pool.length;
+  const offset = localDayNumber(date) % pool.length;
   const ordered = pool.slice(offset).concat(pool.slice(0, offset));
   const learned = new Set(learnedWords);
   const newPool = ordered.filter((question) => !learned.has(question.word));
